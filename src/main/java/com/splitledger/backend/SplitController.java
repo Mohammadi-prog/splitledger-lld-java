@@ -2,9 +2,9 @@ package com.splitledger.backend;
 
 import com.splitledger.backend.dto.ExpenseRequest;
 import com.splitledger.backend.service.SplitService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -19,17 +19,34 @@ public class SplitController {
     }
 
     @PostMapping("/expense")
-    public Map<String, Object> addExpense(@RequestBody ExpenseRequest request) {
-        return splitService.addExpense(request);
+    public ResponseEntity<?> addExpense(@RequestBody ExpenseRequest request) {
+        try {
+            return ResponseEntity.ok(splitService.addExpense(request));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
-    @GetMapping("/balances")
-    public Map<String, Long> getBalances() {
-        return splitService.getBalances();
+    @PostMapping("/settle")
+    public ResponseEntity<?> settle(@RequestBody Map<String, Object> body) {
+        try {
+            String from = (String) body.get("from");
+            String to = (String) body.get("to");
+            long amountPaise = ((Number) body.get("amountPaise")).longValue();
+            return ResponseEntity.ok(splitService.recordSettlement(from, to, amountPaise));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
-    @GetMapping("/settlements")
-    public List<String> getSettlements() {
-        return splitService.calculateSettlements();
+    @GetMapping("/summary")
+    public ResponseEntity<?> getSummary() {
+        return ResponseEntity.ok(splitService.getSummary());
+    }
+
+    @PostMapping("/reset")
+    public ResponseEntity<?> reset() {
+        splitService.reset();
+        return ResponseEntity.ok(Map.of("message", "Ledger reset successfully"));
     }
 }
