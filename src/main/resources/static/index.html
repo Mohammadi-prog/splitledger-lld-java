@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SplitLedger — Group Expense & Debt Simplifier</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #1f2937; margin: 0; padding: 20px; }
+        .container { max-width: 720px; margin: 0 auto; }
+        h1 { color: #0f766e; margin-bottom: 4px; }
+        .subtitle { color: #6b7280; margin-top: 0; margin-bottom: 24px; }
+        .card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .card h2 { margin-top: 0; font-size: 18px; color: #111827; }
+        label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; color: #374151; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; box-sizing: border-box; }
+        .btn { background: #0f766e; color: white; border: none; padding: 11px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; margin-top: 14px; }
+        .btn:hover { background: #115e59; }
+        .btn-sm { padding: 6px 12px; font-size: 12px; margin-top: 0; }
+        .btn-wa { background: #16a34a; margin-left: 6px; }
+        .btn-reset { background: #dc2626; float: right; margin-top: 0; }
+        .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
+        .row:last-child { border-bottom: none; }
+        .pos { color: #16a34a; font-weight: 700; }
+        .neg { color: #dc2626; font-weight: 700; }
+        .error { color: #dc2626; font-size: 13px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <button class="btn btn-sm btn-reset" onclick="resetLedger()">Reset Ledger</button>
+    <h1>SplitLedger</h1>
+    <p class="subtitle">Integer-Paise Precision &amp; Greedy Two-Heap Settlement Engine (Java 21 + Spring Boot)</p>
+
+    <!-- Add Expense Card -->
+    <div class="card">
+        <h2>1. Add Group Expense</h2>
+        <label>Description</label>
+        <input id="desc" placeholder="e.g., Dinner at Paradise Biryani" value="Dinner" />
+
+        <label>Paid By (Format: Name:Rupees, comma-separated for multiple payers)</label>
+        <input id="paidBy" placeholder="e.g., Aarav:2000, Priya:1000" value="Aarav:2000, Priya:1000" />
+
+        <label>Split Type</label>
+        <select id="splitType" onchange="toggleCustomInput()">
+            <option value="EQUAL">EQUAL (Split evenly with exact paise rounding)</option>
+            <option value="EXACT">EXACT (Custom rupee amounts per person)</option>
+        </select>
+
+        <div id="equalBox">
+            <label>Participants (Comma-separated names)</label>
+            <input id="participants" placeholder="e.g., Aarav, Priya, Rohan" value="Aarav, Priya, Rohan" />
+        </div>
+
+        <div id="exactBox" style="display:none;">
+            <label>Exact Shares (Format: Name:Rupees, comma-separated)</label>
+            <input id="customValues" placeholder="e.g., Aarav:1200, Priya:800, Rohan:1000" />
+        </div>
+
+        <div id="errorMsg" class="error"></div>
+        <button class="btn" onclick="submitExpense()">Add Expense</button>
+    </div>
+
+    <!-- Net Balances Card -->
+    <div class="card">
+        <h2>2. Net Member Balances</h2>
+        <div id="balancesList">No expenses added yet.</div>
+    </div>
+
+    <!-- Simplified Settlements Card -->
+    <div class="card">
+        <h2>3. Optimized Settlements (Min Transactions)</h2>
+        <div id="settlementsList">All settled up!</div>
+    </div>
+</div>
+
+<script>
+    const API = '/api/splits';
+    const formatINR = (paise) => '₹' + (Math.abs(paise) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+
+    function toggleCustomInput() {
+        const type = document.getElementById('splitType').value;
+        document.getElementById('equalBox').style.display = type === 'EQUAL' ? 'block' : 'none';
+        document.getElementById('exactBox').style.display = type === 'EXACT' ? 'block' : 'none';
+    }
+
+    function parseRupeesMap(input) {
+        const map = {};
+        input.split(',').forEach(part => {
+            const [name, rupees] = part.split(':').map(s => s.trim());
+            if (name && rupees !== undefined) {
+                map[name] = Math.round(parseFloat(rupees) * 100);
+            }
+        });
+        return map;
+    }
+
+    async function submitExpense() {
+        document.getElementById('errorMsg').innerText = '';
+        const splitType = document.getElementById('splitType').value;
+        const payload = {
+            description: document.getElementById('desc').value,
+            splitType,
+            paidByPaise: parseRupeesMap(document.getElementById('paidBy').value),
+            participants: document.getElementById('participants').value.split(',').map(s => s.trim()).filter(Boolean),
+            customValuesPaise: splitType === 'EXACT' ? parseRupeesMap(document.getElementById('customValues').value) : null
+        };
+
+        const res = await fetch(`${API}/expense`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            document.getElementById('errorMsg').innerText = data.error || 'Invalid input';
+            return;
+        }
+        render(data);
+    }
+
+    async function markPaid(from, to, amountPaise) {
+        const res = await fetch(`${API}/settle`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from, to, amountPaise })
+        });
+        render(await res.json());
+    }
+
+    function shareWhatsApp(text) {
+        window.open(`https://wa.me{encodeURIComponent('SplitLedger Reminder: ' + text)}`, '_blank');
+    }
+
+    async function resetLedger() {
+        await fetch(`${API}/reset`, { method: 'POST' });
+        loadSummary();
+    }
+
+    function render(data) {
+        const balDiv = document.getElementById('balancesList');
+        const entries = Object.entries(data.netBalancesPaise || {});
+        balDiv.innerHTML = entries.length === 0 ? 'No expenses added yet.' : entries.map(([name, bal]) => `
+        <div class="row">
+          <span><strong>${name}</strong></span>
+          <span class="${bal >= 0 ? 'pos' : 'neg'}">${bal >= 0 ? 'Gets back ' : 'Owes '}${formatINR(bal)}</span>
+        </div>
+      `).join('');
+
+        const setDiv = document.getElementById('settlementsList');
+        const list = data.settlements || [];
+        setDiv.innerHTML = list.length === 0 ? 'All settled up!' : list.map(s => `
+        <div class="row">
+          <span>${s.display}</span>
+          <div>
+            <button class="btn btn-sm" onclick="markPaid('${s.from}', '${s.to}', ${s.amountPaise})">Mark Paid</button>
+            <button class="btn btn-sm btn-wa" onclick="shareWhatsApp('${s.display}')">WhatsApp</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function loadSummary() {
+        const res = await fetch(`${API}/summary`);
+        render(await res.json());
+    }
+
+    loadSummary();
+</script>
+</body>
+</html>
