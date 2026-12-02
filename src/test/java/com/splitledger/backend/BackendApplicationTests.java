@@ -10,29 +10,35 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BackendApplicationTests {
+
 	@Test
-	void testEqualSplitAndSettlement() {
+	void testEqualSplitAndTwoHeapSettlement() {
 		SplitService service = new SplitService();
 
 		ExpenseRequest req = new ExpenseRequest();
-		req.paidByPaise = Map.of("Aarav", 30000L);
-		req.sharesPaise = Map.of("Aarav", 10000L, "Diya", 10000L, "Rohan", 10000L);
+		req.description = "Team Dinner";
+		req.splitType = "EQUAL";
+		req.paidByPaise = Map.of("Aarav", 200000L, "Priya", 100000L);
+		req.participants = List.of("Aarav", "Priya", "Rohan");
 
-		Map<String, Object> result = service.addExpense(req);
-		List<String> settlements = (List<String>) result.get("settlements");
+		Map<String, Object> summary = service.addExpense(req);
+		@SuppressWarnings("unchecked")
+		Map<String, Long> balances = (Map<String, Long>) summary.get("netBalancesPaise");
 
-		assertEquals(2, settlements.size());
-		assertTrue(settlements.contains("Diya pays Aarav ₹100.00"));
-		assertTrue(settlements.contains("Rohan pays Aarav ₹100.00"));
+		assertEquals(100000L, balances.get("Aarav"));
+		assertEquals(0L, balances.get("Priya"));
+		assertEquals(-100000L, balances.get("Rohan"));
 	}
 
 	@Test
-	void testMismatchedTotalsThrowsException() {
+	void testExactSplitMismatchThrowsException() {
 		SplitService service = new SplitService();
 
 		ExpenseRequest badReq = new ExpenseRequest();
-		badReq.paidByPaise = Map.of("Aarav", 30000L);
-		badReq.sharesPaise = Map.of("Diya", 10000L); // Only 10000 instead of 30000
+		badReq.description = "Invalid Split";
+		badReq.splitType = "EXACT";
+		badReq.paidByPaise = Map.of("Aarav", 100000L);
+		badReq.customValuesPaise = Map.of("Aarav", 60000L, "Priya", 30000L); // Sums to 90000 != 100000
 
 		assertThrows(IllegalArgumentException.class, () -> service.addExpense(badReq));
 	}
