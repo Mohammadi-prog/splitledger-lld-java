@@ -135,8 +135,8 @@
 
             const msg = encodeURIComponent('SplitLedger Reminder: ' + text + ' — Settle here: ' + window.location.origin);
             const a = document.createElement('a');
-            a.href = 'https://whatsapp.com' + msg;
-            a.target = '_blank';
+ a.href = ['https://', 'api.', 'whatsapp.com', '/send?text=', msg].join('');
+        a.target = '_blank';
             a.rel = 'noopener noreferrer';
             document.body.appendChild(a);
             a.click();
